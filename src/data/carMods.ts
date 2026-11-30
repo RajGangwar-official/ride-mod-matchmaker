@@ -115,10 +115,16 @@ export function getCarModGuide(rawQuery: string): CarModGuide {
   return buildCustomCarGuide(rawQuery);
 }
 
-export function formatUsd(amount: number): string {
-  return new Intl.NumberFormat("en-US", {
+const USD_TO_INR = 84;
+
+export function toInrPrice(usdAmount: number): number {
+  return Math.round((usdAmount * USD_TO_INR) / 500) * 500;
+}
+
+export function formatInr(inrAmount: number): string {
+  return new Intl.NumberFormat("en-IN", {
     style: "currency",
-    currency: "USD",
+    currency: "INR",
     maximumFractionDigits: 0,
-  }).format(amount);
+  }).format(inrAmount);
 }

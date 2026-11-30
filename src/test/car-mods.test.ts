@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatUsd, getCarModGuide } from "@/data/carMods";
+import { formatInr, getCarModGuide, toInrPrice } from "@/data/carMods";
 
 describe("Car modification lookup", () => {
   it("matches a curated car by partial alias and includes turbo, braking, aesthetic mods with prices", () => {
@@ -23,7 +23,8 @@ describe("Car modification lookup", () => {
     expect([...guide.performance, ...guide.aesthetics].every((mod) => mod.price > 0)).toBe(true);
   });
 
-  it("formats USD prices cleanly with no decimals", () => {
-    expect(formatUsd(4850)).toBe("$4,850");
+  it("converts and formats modification prices in Indian Rupees with Indian numbering", () => {
+    expect(toInrPrice(4850)).toBe(407500);
+    expect(formatInr(toInrPrice(4850))).toBe("₹4,07,500");
   });
 });

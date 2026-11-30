@@ -1,4 +1,4 @@
-import { formatUsd, type CarModItem } from "@/data/carMods";
+import { formatInr, toInrPrice, type CarModItem } from "@/data/carMods";
 
 interface ModSectionProps {
   title: string;
@@ -7,7 +7,7 @@ interface ModSectionProps {
 }
 
 export function ModSection({ title, subtitle, mods }: ModSectionProps) {
-  const totalEstimate = mods.reduce((sum, item) => sum + item.price, 0);
+  const totalEstimate = mods.reduce((sum, item) => sum + toInrPrice(item.price), 0);
 
   return (
     <section className="space-y-5">
@@ -18,7 +18,7 @@ export function ModSection({ title, subtitle, mods }: ModSectionProps) {
         </div>
         <p className="font-mono text-xs tracking-wider text-muted-foreground uppercase">
           {mods.length} mods · Full kit est.{" "}
-          <span className="font-semibold text-foreground">{formatUsd(totalEstimate)}</span>
+          <span className="font-semibold text-foreground">{formatInr(totalEstimate)}</span>
         </p>
       </div>
 
@@ -35,7 +35,9 @@ export function ModSection({ title, subtitle, mods }: ModSectionProps) {
 
             <div className="flex items-baseline justify-between border-t border-border pt-3">
               <span className="text-xs tracking-wider text-muted-foreground uppercase">Est. Price</span>
-              <span className="font-mono text-xl font-semibold text-foreground">{formatUsd(mod.price)}</span>
+              <span className="font-mono text-xl font-semibold text-foreground">
+                {formatInr(toInrPrice(mod.price))}
+              </span>
             </div>
           </article>
         ))}

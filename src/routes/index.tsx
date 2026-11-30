@@ -4,7 +4,7 @@ import { Search } from "lucide-react";
 
 import backdropImage from "@/assets/redline-backdrop.jpg";
 import { ModSection } from "@/components/ModSection";
-import { FEATURED_CARS, formatUsd, getCarModGuide } from "@/data/carMods";
+import { FEATURED_CARS, formatInr, getCarModGuide, toInrPrice } from "@/data/carMods";
 
 type ModView = "all" | "performance" | "aesthetic";
 
@@ -38,8 +38,8 @@ function Index() {
 
   const guide = getCarModGuide(activeCar);
   const allModsTotal =
-    guide.performance.reduce((sum, item) => sum + item.price, 0) +
-    guide.aesthetics.reduce((sum, item) => sum + item.price, 0);
+    guide.performance.reduce((sum, item) => sum + toInrPrice(item.price), 0) +
+    guide.aesthetics.reduce((sum, item) => sum + toInrPrice(item.price), 0);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -165,7 +165,7 @@ function Index() {
               <div>
                 <dt className="text-xs text-muted-foreground">Full Build</dt>
                 <dd className="font-mono text-sm font-semibold text-foreground">
-                  {formatUsd(allModsTotal)}
+                  {formatInr(allModsTotal)}
                 </dd>
               </div>
             </dl>
