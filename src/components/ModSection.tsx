@@ -4,10 +4,12 @@ interface ModSectionProps {
   title: string;
   subtitle: string;
   mods: CarModItem[];
+  currency?: "USD" | "INR";
 }
 
-export function ModSection({ title, subtitle, mods }: ModSectionProps) {
-  const totalEstimate = mods.reduce((sum, item) => sum + toInrPrice(item.price), 0);
+export function ModSection({ title, subtitle, mods, currency = "USD" }: ModSectionProps) {
+  const priceInr = (price: number) => currency === "INR" ? price : toInrPrice(price);
+  const totalEstimate = mods.reduce((sum, item) => sum + priceInr(item.price), 0);
 
   return (
     <section className="space-y-5">
@@ -17,7 +19,7 @@ export function ModSection({ title, subtitle, mods }: ModSectionProps) {
           <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>
         </div>
         <p className="font-mono text-xs tracking-wider text-muted-foreground uppercase">
-          {mods.length} mods · Full kit est.{" "}
+          {mods.length} mods · All items est.{" "}
           <span className="font-semibold text-foreground">{formatInr(totalEstimate)}</span>
         </p>
       </div>
@@ -36,7 +38,7 @@ export function ModSection({ title, subtitle, mods }: ModSectionProps) {
             <div className="flex items-baseline justify-between border-t border-border pt-3">
               <span className="text-xs tracking-wider text-muted-foreground uppercase">Est. Price</span>
               <span className="font-mono text-xl font-semibold text-foreground">
-                {formatInr(toInrPrice(mod.price))}
+                {formatInr(priceInr(mod.price))}
               </span>
             </div>
           </article>

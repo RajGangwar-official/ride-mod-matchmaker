@@ -28,3 +28,6 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+- Generate car recommendations only on explicit search actions through the same-origin streaming `/api/mod-guide` server route; this keeps AI calls and prompts server-side and avoids billing on page views.
+- Validate AI guides with the shared schema and treat their prices as native INR; the legacy curated catalog remains USD-based and must not share the AI conversion path.

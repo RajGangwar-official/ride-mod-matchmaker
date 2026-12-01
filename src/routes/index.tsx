@@ -1,10 +1,19 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Search } from "lucide-react";
+import { LoaderCircle, Search, Sparkles } from "lucide-react";
+import { z } from "zod";
 
 import backdropImage from "@/assets/redline-backdrop.jpg";
 import { ModSection } from "@/components/ModSection";
-import { FEATURED_CARS, formatInr, getCarModGuide, toInrPrice } from "@/data/carMods";
+import { Button } from "@/components/ui/button";
+import { FEATURED_CARS, formatInr } from "@/data/carMods";
+import { aiGuideSchema, carQuerySchema, sumAiModPrices, type AiModGuide } from "@/lib/ai-mod-guide";
+
+const streamMessageSchema = z.object({
+  status: z.string().optional(),
+  error: z.string().optional(),
+  guide: aiGuideSchema.optional(),
+});
 
 type ModView = "all" | "performance" | "aesthetic";
 
@@ -15,13 +24,13 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Enter any car name to view performance upgrades, aesthetic mods, and pricing for your build.",
+          "Find AI-powered car-specific performance and aesthetic upgrades with estimated prices in Indian Rupees.",
       },
       { property: "og:title", content: "Redline Spec — Car Modification & Price Finder" },
       {
         property: "og:description",
         content:
-          "Enter any car name to view performance upgrades, aesthetic mods, and pricing for your build.",
+          "Find AI-powered car-specific performance and aesthetic upgrades with estimated prices in Indian Rupees.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -32,30 +41,80 @@ export const Route = createFileRoute("/")({
 
 function Index() {
   const [query, setQuery] = useState<string>(FEATURED_CARS[0]);
-  const [activeCar, setActiveCar] = useState<string>(FEATURED_CARS[0]);
+  const [guide, setGuide] = useState<AiModGuide | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState("");
+  const pending = useRef(false);
   const [error, setError] = useState<string>("");
   const [view, setView] = useState<ModView>("all");
 
-  const guide = getCarModGuide(activeCar);
-  const allModsTotal =
-    guide.performance.reduce((sum, item) => sum + toInrPrice(item.price), 0) +
-    guide.aesthetics.reduce((sum, item) => sum + toInrPrice(item.price), 0);
+  const allModsTotal = guide ? sumAiModPrices(guide) : 0;
+
+  async function generateGuide(car: string) {
+    if (pending.current) return;
+    const input = carQuerySchema.safeParse({ car });
+    if (!input.success) {
+      setError("Enter a car name between 2 and 120 characters, including year and variant if known.");
+      return;
+    }
+    pending.current = true;
+    setLoading(true);
+    setError("");
+    setStatus(`Finding compatible modifications for ${input.data.car}…`);
+    try {
+      const response = await fetch("/api/mod-guide", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input.data),
+      });
+      if (!response.ok || !response.body) {
+        const failure = streamMessageSchema.safeParse(await response.json().catch(() => null));
+        throw new Error(failure.success ? failure.data.error ?? "AI is unavailable. Please try again later." : "AI is unavailable. Please try again later.");
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let receivedGuide = false;
+      let failureMessage = "";
+      const consume = (line: string) => {
+        if (!line.trim()) return;
+        const message = streamMessageSchema.parse(JSON.parse(line));
+        if (message.status) setStatus(message.status);
+        if (message.error) failureMessage = message.error;
+        if (message.guide) {
+          receivedGuide = true;
+          setGuide(message.guide);
+          setView("all");
+        }
+      };
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) consume(line);
+      }
+      consume(buffer + decoder.decode());
+      if (failureMessage) throw new Error(failureMessage);
+      if (!receivedGuide) throw new Error("AI did not finish the guide. Your car name has been kept.");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not generate recommendations. Please try again later.");
+    } finally {
+      pending.current = false;
+      setLoading(false);
+      setStatus("");
+    }
+  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const trimmed = query.trim();
-    if (!trimmed) {
-      setError("Enter a car name first, like Toyota Supra MK4 or Porsche 911.");
-      return;
-    }
-    setError("");
-    setActiveCar(trimmed);
+    void generateGuide(query);
   }
 
   function selectCar(carName: string) {
     setQuery(carName);
-    setError("");
-    setActiveCar(carName);
+    void generateGuide(carName);
   }
 
   return (
@@ -80,10 +139,10 @@ function Index() {
           </p>
           <div className="max-w-3xl space-y-3">
             <h1 className="text-5xl leading-[0.98] font-bold tracking-tight text-foreground sm:text-6xl lg:text-7xl">
-              Every Mod For Your Car, Priced.
+              Your Car. Its Mods. Priced.
             </h1>
             <p className="text-base text-muted-foreground sm:text-lg">
-              Enter any car to see turbo upgrades, big brakes, suspension, tuning, and aesthetic mods with pricing.
+              Car-specific performance and aesthetic upgrades, with estimated prices in ₹.
             </p>
           </div>
 
@@ -100,21 +159,25 @@ function Index() {
                 <input
                   id="car-name-input"
                   type="text"
+                  maxLength={120}
+                  disabled={loading}
                   value={query}
                   onChange={(event) => {
                     setQuery(event.target.value);
                     if (error) setError("");
                   }}
-                  placeholder="Enter a car name (e.g. Nissan GT-R R35, Honda Civic Type R)"
+                  placeholder="Car, year & variant (e.g. 2023 Swift 1.2 petrol)"
                   className="h-12 w-full rounded-xl border border-input bg-background/60 pr-4 pl-12 text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-ring/40 focus:outline-none"
                 />
               </div>
-              <button
+              <Button
                 type="submit"
+                disabled={loading}
                 className="redline-cta h-12 shrink-0 cursor-pointer rounded-xl px-6 font-display text-sm font-semibold tracking-wider uppercase"
               >
-                Show Mods
-              </button>
+                {loading ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" /> : <Sparkles aria-hidden="true" />}
+                {loading ? "Finding Mods" : "Show AI Mods"}
+              </Button>
             </div>
 
             {error ? (
@@ -126,34 +189,38 @@ function Index() {
             <div className="mt-3 flex flex-wrap items-center gap-2 px-1">
               <span className="text-xs text-muted-foreground">Try:</span>
               {FEATURED_CARS.map((car) => (
-                <button
+                <Button
                   key={car}
                   type="button"
+                  variant="outline"
+                  disabled={loading}
                   onClick={() => selectCar(car)}
                   className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-                    guide.carName === car
+                    guide?.carName === car
                       ? "border-primary bg-primary/20 text-foreground"
                       : "border-border bg-secondary/60 text-muted-foreground hover:border-primary/60 hover:text-foreground"
                   }`}
                 >
                   {car}
-                </button>
+                </Button>
               ))}
             </div>
           </form>
+          {loading ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-4 motion-safe:animate-spin text-primary" aria-hidden="true" />{status}</p> : null}
         </header>
 
+        {guide ? <>
         <section className="redline-glass mt-10 rounded-2xl p-6 sm:p-7">
           <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
             <div className="space-y-1.5">
-              <p className="font-mono text-xs tracking-wider text-primary uppercase">Selected Build</p>
+              <p className="font-mono text-xs tracking-wider text-primary uppercase">AI recommendations{loading ? " · Previous result" : ""}</p>
               <h2 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
                 {guide.carName}
               </h2>
               <p className="text-sm text-muted-foreground">{guide.platformNote}</p>
             </div>
 
-            <dl className="grid grid-cols-3 gap-4 border-t border-border pt-4 sm:border-t-0 sm:pt-0">
+            <dl className="grid grid-cols-1 gap-4 border-t border-border pt-4 min-[420px]:grid-cols-3 sm:pt-0">
               <div>
                 <dt className="text-xs text-muted-foreground">Stock</dt>
                 <dd className="font-mono text-sm font-semibold text-foreground">{guide.stockOutput}</dd>
@@ -163,12 +230,17 @@ function Index() {
                 <dd className="font-mono text-sm font-semibold text-primary">{guide.moddedPotential}</dd>
               </div>
               <div>
-                <dt className="text-xs text-muted-foreground">Full Build</dt>
+                <dt className="text-xs text-muted-foreground">All Items Est.</dt>
                 <dd className="font-mono text-sm font-semibold text-foreground">
                   {formatInr(allModsTotal)}
                 </dd>
               </div>
             </dl>
+          </div>
+
+          <div className="mt-5 space-y-2 text-sm leading-relaxed text-muted-foreground">
+            <p>AI estimates, not live quotes. Confirm fitment and road legality with a qualified installer before buying.</p>
+            {guide.notes.map((note, index) => <p key={index}>{note}</p>)}
           </div>
 
           <div className="mt-6 flex flex-wrap gap-2 border-t border-border pt-5" role="tablist" aria-label="Modification category">
@@ -179,7 +251,7 @@ function Index() {
                 { id: "aesthetic", label: `Aesthetics (${guide.aesthetics.length})` },
               ] as const
             ).map((tab) => (
-              <button
+              <Button
                 key={tab.id}
                 type="button"
                 role="tab"
@@ -192,7 +264,7 @@ function Index() {
                 }`}
               >
                 {tab.label}
-              </button>
+              </Button>
             ))}
           </div>
         </section>
@@ -201,19 +273,22 @@ function Index() {
           {view !== "aesthetic" ? (
             <ModSection
               title="Performance Modifications"
-              subtitle="Turbo & forced induction, braking systems, exhaust, suspension, and ECU tuning."
+              subtitle={`Performance recommendations for ${guide.carName}.`}
               mods={guide.performance}
+              currency="INR"
             />
           ) : null}
 
           {view !== "performance" ? (
             <ModSection
               title="Aesthetic Modifications"
-              subtitle="Body kits, aero, forged wheels, lighting, and wraps to sharpen the car's stance."
+              subtitle={`Appearance upgrades for ${guide.carName}.`}
               mods={guide.aesthetics}
+              currency="INR"
             />
           ) : null}
         </div>
+        </> : null}
       </main>
     </div>
   );
